@@ -191,7 +191,11 @@ export class SVGDrawing {
                     this.widthView = 38;
                 }
                 mainCanvas = new SvgCanvas(canvasWidth+this.widthSVG, canvasHeight);
-                mainCanvas.viewbox(0, 0, canvasWidth+this.widthView, canvasHeight).fill(this.config.backgroundColor ? this.config.backgroundColor : '#ffffff');
+                // No .fill() here — mainCanvas is nested inside the circular finalCanvas
+                // later, and SvgCanvas.fill() inserts a 100% bg rect that would overflow
+                // the circle and paint over the outer ring stroke. The QR background is
+                // provided by the inner circle drawn in addDesign() instead.
+                mainCanvas.viewbox(0, 0, canvasWidth+this.widthView, canvasHeight);
             } else {
                 mainCanvas = new SvgCanvas(canvasWidth, canvasHeight);
                 mainCanvas.viewbox(0, 0, canvasWidth , canvasHeight ).fill(this.config.backgroundColor ? this.config.backgroundColor : '#ffffff');
@@ -668,7 +672,12 @@ export class SVGDrawing {
         }
         const canvasWidth = Math.sqrt(2)*size + 2*this.config.moduleSize + padding;
         const finalCanvas = new SvgCanvas(canvasWidth, canvasHeight);
-        const color = this.config.backgroundColor ? this.config.backgroundColor : 'none' ;
+        finalCanvas.viewbox(0, 0, canvasWidth, canvasHeight);
+        // Default the inner-circle fill to opaque white. The QR's white background
+        // used to come from mainCanvas.fill() — which had to be removed because its
+        // 100% bg rect overflowed the circular area and painted over the ring stroke.
+        // The inner circle now owns that responsibility, so its default cannot be 'none'.
+        const color = this.config.backgroundColor ? this.config.backgroundColor : '#ffffff';
         const width = this.config.moduleSize;
         let grad : any;
         const col1 = this.config.colorDark;
@@ -2083,7 +2092,13 @@ export class SVGDrawing {
         const textLineMaxLength = getLengthOfLongestText(text);
         const fontSize = getFrameTextSize(this.config.viewportSize, textLineMaxLength);
 
-        const multiLineHeight = ( textLinesLength - 1 ) * (fontSize + 10); 
+        const multiLineHeight = ( textLinesLength - 1 ) * (fontSize + 10);
+
+        // Roboto cap-height is ~0.71*fontSize; half (~0.355*fontSize) is the
+        // distance from the alphabetic baseline (which the SVG <text> y attribute
+        // corresponds to) down to the visual midline of capitals. Adding it to
+        // the banner-center y produces a baseline that visually centers all-caps
+        // frame text vertically inside the rectangle.
 
         switch (frameStyle) {
             case QRCodeFrame.BANNER_BOTTOM:
@@ -2093,7 +2108,7 @@ export class SVGDrawing {
                 bannerX = moduleSize / 2;
                 bannerY = size + moduleSize / 2 - 1;
                 textX = size / 3;
-                textY =  ( 2 * bannerY + ( size / 5 )) / 2 + fontSize / 7;
+                textY =  ( 2 * bannerY + ( size / 5 )) / 2 + fontSize * 0.355;
                 logoX = size / 3 - size / 9;
                 logoY = size + moduleSize * 1.5;
                 break;
@@ -2103,7 +2118,7 @@ export class SVGDrawing {
                 bannerX = moduleSize / 2;
                 bannerY = moduleSize / 2;
                 textX = size / 3;
-                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize / 7;
+                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize * 0.355;
                 logoX = size / 3 - size / 9;
                 logoY = moduleSize * 2;
                 break;
@@ -2113,7 +2128,7 @@ export class SVGDrawing {
                 bannerX = moduleSize / 2;
                 bannerY = size + moduleSize * 1.5;
                 textX = size / 3;
-                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize / 7;
+                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize * 0.355;
                 logoX = size / 3 - size / 9;
                 logoY = size + moduleSize * 3;
                 break;
@@ -2123,7 +2138,7 @@ export class SVGDrawing {
                 bannerX = moduleSize / 2;
                 bannerY = moduleSize / 2;
                 textX = size / 3;
-                textY =  ( 2 * bannerY + ( size / 5 )) / 2 + fontSize / 7;
+                textY =  ( 2 * bannerY + ( size / 5 )) / 2 + fontSize * 0.355;
                 logoX = size / 3 - size / 9;
                 logoY = moduleSize * 2;
                 break;
@@ -2133,7 +2148,7 @@ export class SVGDrawing {
                 bannerX = moduleSize / 2;
                 bannerY = size + moduleSize * 1.5;
                 textX = size / 3;
-                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize / 7;
+                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize * 0.355;
                 logoX = size / 3 - size / 9;
                 logoY = size + moduleSize * 4;
                 break;
@@ -2143,7 +2158,7 @@ export class SVGDrawing {
                 bannerX = moduleSize / 2;
                 bannerY = moduleSize / 2;
                 textX = size / 3;
-                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize / 7;
+                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize * 0.355;
                 logoX = size / 3 - size / 9;
                 logoY = this.config.isVCard ? moduleSize * 3 : moduleSize * 2;
                 //this.shiftY = 0.9 * this.shiftY
@@ -2154,7 +2169,7 @@ export class SVGDrawing {
                 bannerX = moduleSize / 2;
                 bannerY = size + moduleSize * 1.5;
                 textX = size / 3;
-                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize / 7;
+                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize * 0.355;
                 logoX = size / 3 - size / 9;
                 logoY = size + moduleSize * 3;
                 break;
@@ -2164,7 +2179,7 @@ export class SVGDrawing {
                 bannerX = moduleSize / 2;
                 bannerY = size + moduleSize * 1.5;
                 textX = size / 3;
-                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize / 7;
+                textY =   ( 2 * bannerY + ( size / 5 )) / 2 + fontSize * 0.355;
                 logoX = size / 3 - size / 9;
                 logoY = size + moduleSize * 3;
                 break;

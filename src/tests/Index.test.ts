@@ -41,8 +41,8 @@ const config = {
         "showWatermark": false
     },
     "colorLight": "#8f00ff",
-    "frameColor": "#000000",
-    "frameStyle": QRCodeFrame.NONE,
+    "frameColor": "#000FFF",
+    "frameStyle": QRCodeFrame.BALLOON_BOTTOM,
     "logoHeight": 0,
     "logoMargin": 10,
     "barcodeText": "",
