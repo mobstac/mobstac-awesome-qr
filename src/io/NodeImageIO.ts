@@ -1,16 +1,23 @@
 import { ImageIO, TranscodeOptions } from './ImageIO';
 
+const DEFAULT_TIMEOUT_MS = 30_000;
+
 /**
- * NodeImageIO — Node.js/Lambda implementation using sharp + fetch.
+ * NodeImageIO — Node.js/Lambda implementation.
  *
  * Uses native fetch (Node 18+).
- * Uses sharp for image resizing/transcoding.
- * Uses probe-image-size for dimension probing.
+ * sharp and probe-image-size are optional peer dependencies —
+ * only required if transcode() or probeSize() are called.
  */
 export class NodeImageIO implements ImageIO {
+    private timeoutMs: number;
+
+    constructor(timeoutMs: number = DEFAULT_TIMEOUT_MS) {
+        this.timeoutMs = timeoutMs;
+    }
 
     async fetchImage(url: string): Promise<Buffer> {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(this.timeoutMs) });
         if (!response.ok) {
             throw new Error(`Failed to fetch image: ${response.status} ${response.statusText} (${url})`);
         }
@@ -19,7 +26,10 @@ export class NodeImageIO implements ImageIO {
     }
 
     async probeSize(input: Buffer | ArrayBuffer | string): Promise<{ width: number; height: number }> {
-        const probe = require('probe-image-size');
+        let probe: any;
+        try { probe = require('probe-image-size'); } catch {
+            throw new Error('Image dimension probing requires "probe-image-size". Install it with: npm install probe-image-size');
+        }
         if (typeof input === 'string') {
             // URL — probe directly
             const result = await probe(input);
@@ -36,7 +46,10 @@ export class NodeImageIO implements ImageIO {
     }
 
     async transcode(input: Buffer | ArrayBuffer, opts: TranscodeOptions): Promise<Buffer> {
-        const sharp = require('sharp');
+        let sharp: any;
+        try { sharp = require('sharp'); } catch {
+            throw new Error('Image resizing/transcoding requires "sharp". Install it with: npm install sharp — or provide pre-sized images to avoid transcoding.');
+        }
         const buf = input instanceof Buffer ? input : Buffer.from(input);
         let pipeline = sharp(buf);
         if (opts.width || opts.height) {
@@ -72,7 +85,7 @@ export class NodeImageIO implements ImageIO {
 
     async isSvgUrl(url: string): Promise<boolean> {
         try {
-            const response = await fetch(url, { method: 'HEAD' });
+            const response = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(this.timeoutMs) });
             const contentType = response.headers.get('content-type') || '';
             return contentType.indexOf('svg') !== -1;
         } catch {
@@ -81,7 +94,7 @@ export class NodeImageIO implements ImageIO {
     }
 
     async toBase64DataUri(url: string): Promise<string> {
-        const response = await fetch(url);
+        const response = await fetch(url, { signal: AbortSignal.timeout(this.timeoutMs) });
         if (!response.ok) {
             throw new Error(`Failed to fetch image: ${response.status} ${response.statusText} (${url})`);
         }
