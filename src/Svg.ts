@@ -3,9 +3,9 @@ import { CanvasUtil, maxLogoScale } from './Common';
 import { DEFAULT_CANVAS_SIZE, DEFAULT_TEXT_TAG_FONT_SIZE, LogoSize, maxLogoSizeConfigERH, maxLogoSizeConfigERL, maxLogoSizeConfigERM, maxLogoSizeConfigERQ} from './Constants';
 import { DataPattern, EyeBallShape, EyeFrameShape, GradientType, QRCodeFrame, QRErrorCorrectLevel, TextTagPosition } from './Enums';
 import { QRCodeConfig, QRDrawingConfig, Sticker } from './Types';
-import { getFrameTextSize, getLengthOfLongestText } from './Util';
+import { getFrameTextSize, getLengthOfLongestText, isBrowserEnvironment } from './Util';
 import { SvgCanvas } from './svg/SvgCanvas';
-import { SvgElement, sanitizeSvg } from './svg/SvgElement';
+import { SvgElement, sanitizeSvg, stripRootSizeAttrs } from './svg/SvgElement';
 import { SvgGradient } from './svg/SvgGradient';
 import { SvgTextMetrics } from './svg/SvgTextMetrics';
 import { SvgNodeProxy } from './svg/SvgNodeProxy';
@@ -125,18 +125,19 @@ export class SVGDrawing {
         this.isPainted = false;
         if (config.imageIO) {
             this.imageIO = config.imageIO;
-        } else if (config.imageServerURL) {
-            const isBrowser = typeof (globalThis as any).window !== 'undefined';
-            if (!isBrowser) {
-                throw new Error(
-                    'imageServerURL requires a browser environment. ' +
-                    'In Node, pass an explicit imageIO instance instead.'
-                );
-            }
+        } else if (isBrowserEnvironment()) {
+            // Browser bundles swap NodeImageIO.js for BrowserImageIO.js (the package.json
+            // `browser` field), so `NodeImageIO` is undefined there. Always use
+            // BrowserImageIO in the browser, with or without an image server.
             const { BrowserImageIO } = require('./io/BrowserImageIO');
             this.imageIO = new BrowserImageIO(
                 config.imageServerURL,
                 config.imageServerRequestHeaders
+            );
+        } else if (config.imageServerURL) {
+            throw new Error(
+                'imageServerURL requires a browser environment. ' +
+                'In Node, pass an explicit imageIO instance instead.'
             );
         } else {
             this.imageIO = new NodeImageIO();
@@ -327,6 +328,9 @@ export class SVGDrawing {
                 return this.addSticker(canvas);
             })
             .then((canvas: any) => {
+                if (isBrowserEnvironment()) {
+                    this.removeRootSize(canvas);
+                }
                 return canvas.svg();
             })
             .catch((err: any) => {
@@ -334,6 +338,19 @@ export class SVGDrawing {
                 (wrapped as any).cause = err;
                 throw wrapped;
             });
+    }
+
+    /**
+     * Browser only (ported from dashboard_version): drops the root `width` and `height` so the
+     * QR scales to whatever box it is placed in, keeping a `viewBox` for the aspect ratio. Node
+     * output keeps its fixed size, which server-side rasterizing relies on.
+     */
+    private removeRootSize(canvas: SvgCanvas): void {
+        if (!canvas.root.getAttr('viewBox')) {
+            canvas.viewbox(0, 0, canvas.width(), canvas.height());
+        }
+        canvas.root.removeAttr('width');
+        canvas.root.removeAttr('height');
     }
 
     addTextTag(mainCanvas: SvgCanvas): any {
@@ -957,18 +974,9 @@ export class SVGDrawing {
                     }
                     extraText += ` viewBox="0 0 ${width} ${height}"`;
                 }
-                if (headSvg.indexOf('x=') !== -1 || headSvg.indexOf('x =') !== -1) {
-                    text = text.replace(/x\s*=\s*"[+.a-zA-Z0-9_-]{1,100}"/, ``);
-                }
-                if (headSvg.indexOf('y=') !== -1 || headSvg.indexOf('y =') !== -1) {
-                    text = text.replace(/y\s*=\s*"[+.a-zA-Z0-9_-]{1,100}"/, ``);
-                }
-                if (headSvg.indexOf(' width') !== -1) {
-                    text = text.replace(/width\s*=\s*"[+.a-zA-Z0-9_-]{1,100}"/, ``);
-                }
-                if (headSvg.indexOf(' height') !== -1) {
-                    text = text.replace(/height\s*=\s*"[+.a-zA-Z0-9_-]{1,100}"/, ``);
-                }
+                // Drop the logo's own x/y/width/height so this caller can position it.
+                // Root tag only, whole attribute names only - see stripRootSizeAttrs().
+                text = stripRootSizeAttrs(text);
 
                 try {
                     context.add(text
@@ -1746,6 +1754,11 @@ export class SVGDrawing {
     private async drawAlign(context: SvgCanvas, centerX: number, centerY: number, nWidth: number, nHeight: number, shape: DataPattern) {
         let drawShape: any;
         let boolFlag: boolean = false;
+        // True when drawShape is bound to drawSquare, whose signature places
+        // width/height before gradient. The other shape fns take gradient first,
+        // so the call sites below dispatch on this flag — not on `shape ===
+        // SQUARE`, which would miss patterns that fall through to drawSquare.
+        let usesSquareSignature = false;
 
         switch (shape) {
             case DataPattern.CIRCLE:
@@ -1764,9 +1777,19 @@ export class SVGDrawing {
             case DataPattern.THIN_SQUARE:
                 drawShape = this.drawThinSquare.bind(this);
                 break;
+            case DataPattern.SMOOTH_ROUND:
+                drawShape = this.drawSquare.bind(this);
+                boolFlag = true;
+                usesSquareSignature = true;
+                break;
+            case DataPattern.SMOOTH_SHARP:
+                drawShape = this.drawSquare.bind(this);
+                usesSquareSignature = true;
+                break;
             case DataPattern.SQUARE:
             default:
                 drawShape = this.drawSquare.bind(this);
+                usesSquareSignature = true;
                 break;
         }
 
@@ -1783,7 +1806,7 @@ export class SVGDrawing {
 
         for (let i = 0; i < 4; i++) {
             let gr = this.getColorFromQrSvg( x, y);
-            if (shape === DataPattern.SQUARE) {
+            if (usesSquareSignature) {
                     drawShape(x, y, context, width, height, boolFlag, gr);
             } else {
                     drawShape(x, y, context, gr, width, height, boolFlag);
@@ -1800,7 +1823,7 @@ export class SVGDrawing {
 
         for (let i = 0; i < 4; i++) {
             let gr = this.getColorFromQrSvg( x, y);
-            if (shape === DataPattern.SQUARE) {
+            if (usesSquareSignature) {
                     drawShape(x, y, context, width, height, boolFlag, gr);
             } else {
                     drawShape(x, y, context, gr, width, height, boolFlag);
@@ -1817,7 +1840,7 @@ export class SVGDrawing {
 
         for (let i = 0; i < 4; i++) {
             let gr = this.getColorFromQrSvg( x, y);
-            if (shape === DataPattern.SQUARE) {
+            if (usesSquareSignature) {
                     drawShape(x, y, context, width, height, boolFlag, gr);
             } else {
                     drawShape(x, y, context, gr, width, height, boolFlag);
@@ -1833,7 +1856,7 @@ export class SVGDrawing {
 
         for (let i = 0; i < 4; i++) {
             let gr = this.getColorFromQrSvg( x , y );
-            if (shape === DataPattern.SQUARE) {
+            if (usesSquareSignature) {
                     drawShape(x, y, context, width, height, boolFlag, gr);
             } else {
                     drawShape(x, y, context, gr, width, height, boolFlag);
@@ -1848,7 +1871,7 @@ export class SVGDrawing {
 
         let gr = this.getColorFromQrSvg( x, y);
 
-        if (shape === DataPattern.SQUARE) {
+        if (usesSquareSignature) {
             drawShape(x, y, context, width, height, boolFlag, gr);
         } else {
             drawShape(x, y, context, gr, width, height, boolFlag);
