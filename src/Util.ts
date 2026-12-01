@@ -1,20 +1,5 @@
-/* global document */
-export const isNode = typeof process !== 'undefined' && process.versions != null && process.versions.node != null;
-
-export const isSvgFile = (src: string) => {
-        return new Promise((resolve, reject) => {
-            const XMLHttpRequest = require("xmlhttprequest").XMLHttpRequest;
-            const http = new XMLHttpRequest();
-            http.open('HEAD', src);
-            http.onreadystatechange = function() {
-                if (this.readyState === this.DONE) {
-                    resolve(this.getResponseHeader('content-type').indexOf('svg') !== -1)
-                }
-            };
-            http.send();
-        });
-};
-
+/** True in a browser (a `window` global exists), false in Node. */
+export const isBrowserEnvironment = (): boolean => typeof (globalThis as any).window !== 'undefined';
 
 export const getFrameTextSize = (configSize: number, textLength: number) => {
     let factor;
