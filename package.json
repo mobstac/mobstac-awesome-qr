@@ -16,7 +16,7 @@
         "test": "nyc mocha",
         "testMain": "nyc mocha -g 'QR code main tests'",
         "testFrame": "nyc mocha -g 'QR code frame tests'",
-        "build": "tsc && NODE_OPTIONS=--openssl-legacy-provider webpack",
+        "build": "tsc && webpack",
         "coverage": "nyc --reporter=text npm run test",
         "format": "prettier --write \"src/**/*.ts\"",
         "prepare": "npm run build",
