@@ -1,6 +1,6 @@
 {
     "name": "mobstac-awesome-qr",
-    "version": "5.0.0-beta.16",
+    "version": "5.0.0",
     "description": "MobStac Awesome QR code library",
     "homepage": "https://github.com/mobstac/mobstac-awesome-qr",
     "bugs": "https://github.com/mobstac/mobstac-awesome-qr/issues",
@@ -16,7 +16,7 @@
         "test": "nyc mocha",
         "testMain": "nyc mocha -g 'QR code main tests'",
         "testFrame": "nyc mocha -g 'QR code frame tests'",
-        "build": "tsc && NODE_OPTIONS=--openssl-legacy-provider webpack",
+        "build": "tsc && webpack",
         "coverage": "nyc --reporter=text npm run test",
         "format": "prettier --write \"src/**/*.ts\"",
         "prepare": "npm run build",

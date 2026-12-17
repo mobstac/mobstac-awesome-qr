@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-17
+
 ### Changed
 
 - **No `backgroundColor` now means a transparent background, as in 2.6.x and 4.2.x.** `SvgCanvas.fill()` sets the inherited `fill` on `<svg>` instead of inserting a full-size background `<rect>`. When converting to JPEG (no alpha), flatten onto white.
