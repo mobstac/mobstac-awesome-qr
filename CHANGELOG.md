@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Circular frames came out as a solid black disc in PDF/EPS made from the SVG.** The ring drawn over the QR had `fill="#ffffff00"`. SVG renderers that don't read 8-digit hex colours (Inkscape 1.2, for one) fall back to the inherited fill, black by default, and painted the whole disc black. The ring now has `fill="none"`. Browser, PNG and SVG output look the same as before.
+
 ## [5.0.0] - 2026-12-17
 
 ### Changed

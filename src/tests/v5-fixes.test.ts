@@ -116,7 +116,7 @@ describe('Circular frame stroke overflow padding', () => {
 // ─── 2. Circular frame transparent fill ────────────────────────────
 
 describe('Circular frame transparent fill', () => {
-    it('outer decorative circle uses transparent fill (#ffffff00), not gradient', async () => {
+    it('outer decorative circle has no fill (none), not gradient', async () => {
         const config = {
             text: 'https://example.com',
             size: 512,
@@ -137,7 +137,7 @@ describe('Circular frame transparent fill', () => {
         // The outer ring is the stroked circle (drawn last, over the QR)
         const outerCircle = circles.find(c => c.stroke);
         expect(outerCircle).to.exist;
-        expect(outerCircle!.fill).to.equal('#ffffff00');
+        expect(outerCircle!.fill).to.equal('none');
     });
 
     it('inner fill circle uses background color', async () => {
@@ -191,7 +191,7 @@ describe('Circular frame transparent fill', () => {
         };
         const qr = await new QRCodeBuilder(config).build(CanvasType.SVG);
         const circles = parseCircles(qr.svg as string);
-        expect(circles.find(c => c.stroke)!.fill).to.equal('#ffffff00');
+        expect(circles.find(c => c.stroke)!.fill).to.equal('none');
         expect(circles.find(c => !c.stroke)!.fill).to.equal('none');
     });
 
@@ -215,7 +215,40 @@ describe('Circular frame transparent fill', () => {
 
         // The ring is drawn over the QR, so a non-transparent fill would cover it.
         expect(circles.find(c => !c.stroke)!.fill).to.equal('rgba(255,0,0,0.5)');
-        expect(circles.find(c => c.stroke)!.fill).to.equal('#ffffff00');
+        expect(circles.find(c => c.stroke)!.fill).to.equal('none');
+    });
+
+    // Renderers that don't read 8-digit hex (#rrggbbaa) fall back to the inherited
+    // fill, black by default, so a ring filled with one becomes a solid disc over
+    // the QR in PDF/EPS output. The ring must never carry an 8-digit hex fill.
+    it('ring fill is never an 8-digit hex colour, whatever the background or frame colour', async () => {
+        const variants: Array<Record<string, unknown>> = [
+            { backgroundColor: '#ffffff' },
+            {},
+            { backgroundColor: 'rgba(255,255,255,0)' },
+            { backgroundColor: 'rgba(255,0,0,0.5)' },
+            { frameColor: '#DC2626' },
+            { frameColor: '#1D4ED8', gradientType: GradientType.RADIAL, colorDark: '#111827', colorLight: '#7C3AED' },
+        ];
+        for (const v of variants) {
+            const config = { text: 'https://example.com', size: 512, frameStyle: QRCodeFrame.CIRCULAR, frameText: 'Scan', ...v };
+            const qr = await new QRCodeBuilder(config).build(CanvasType.SVG);
+            const ring = parseCircles(qr.svg as string).find(c => c.stroke);
+            expect(ring, JSON.stringify(v)).to.exist;
+            expect(ring!.fill, JSON.stringify(v)).to.equal('none');
+        }
+    });
+
+    it('CIRCULAR output on an opaque background has no 8-digit hex colour anywhere', async () => {
+        const config = {
+            text: 'https://example.com',
+            size: 512,
+            frameStyle: QRCodeFrame.CIRCULAR,
+            frameText: 'Scan',
+            backgroundColor: '#ffffff',
+        };
+        const qr = await new QRCodeBuilder(config).build(CanvasType.SVG);
+        expect(qr.svg as string).to.not.match(/"#[0-9a-fA-F]{8}"/);
     });
 });
 
