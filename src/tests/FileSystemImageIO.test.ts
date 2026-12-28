@@ -41,15 +41,26 @@ describe('FileSystemImageIO path containment', () => {
         expect(err!.message).to.contain('escapes base directory');
     });
 
-    it('rejects absolute path outside base', async () => {
-        let err: Error | undefined;
+    it('reads a leading-slash path from inside base', async () => {
+        fs.mkdirSync(path.join(baseDir, 'logos'), { recursive: true });
+        fs.writeFileSync(path.join(baseDir, 'logos', 'a.svg'), '<svg width="2" height="3"></svg>');
+        expect((await io.fetchImage('/logos/a.svg')).toString()).to.contain('<svg');
+        expect(await io.probeSize('/logos/a.svg')).to.deep.equal({ width: 2, height: 3 });
+    });
+
+    it('never reads an absolute path outside base (it is looked up under base)', async () => {
+        let err: NodeJS.ErrnoException | undefined;
         try {
             await io.fetchImage(outsideFile);
         } catch (e) {
-            err = e as Error;
+            err = e as NodeJS.ErrnoException;
         }
         expect(err).to.be.instanceOf(Error);
-        expect(err!.message).to.contain('escapes base directory');
+        expect(err!.code).to.equal('ENOENT');
+    });
+
+    it('rejects a leading-slash path that climbs out of base', async () => {
+        await rejects(() => io.fetchImage('/../outside.txt'));
     });
 
     it('still handles data: URIs', async () => {
@@ -69,7 +80,6 @@ describe('FileSystemImageIO path containment', () => {
         fs.mkdirSync(evil);
         fs.writeFileSync(path.join(evil, 'f'), 'evil');
         await rejects(() => io.fetchImage('../base-evil/f'));
-        await rejects(() => io.fetchImage(path.join(evil, 'f')));
     });
 
     it('rejects a symlink inside base that points outside it', async function () {
@@ -96,7 +106,7 @@ describe('FileSystemImageIO path containment', () => {
         fs.mkdirSync(path.join(baseDir, 'a', 'b'), { recursive: true });
         fs.writeFileSync(path.join(baseDir, 'a', 'b', 'deep.txt'), 'deep');
         expect((await io.fetchImage('a/b/deep.txt')).toString()).to.equal('deep');
-        expect((await io.fetchImage(path.join(baseDir, 'a', 'b', 'deep.txt'))).toString()).to.equal('deep');
+        expect((await io.fetchImage('/a/b/deep.txt')).toString()).to.equal('deep');
     });
 
     it('probeSize(string) goes through containment and reads svg dimensions', async () => {
@@ -110,6 +120,5 @@ describe('FileSystemImageIO path containment', () => {
         const uri = await io.toBase64DataUri('ok2.svg');
         expect(uri.startsWith('data:image/svg+xml;base64,')).to.equal(true);
         await rejects(() => io.toBase64DataUri('../outside.txt'));
-        await rejects(() => io.toBase64DataUri(outsideFile));
     });
 });

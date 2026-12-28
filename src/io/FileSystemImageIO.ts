@@ -6,11 +6,11 @@ import { ImageIO, TranscodeOptions } from './ImageIO';
  * FileSystemImageIO — filesystem-based ImageIO for build-time / CLI scripts.
  *
  * No network calls, no sharp, no probe-image-size.
- * Reads images only from inside a configurable base directory. Relative paths
- * resolve against it; absolute paths are accepted only if they land inside it.
+ * Reads images only from inside a configurable base directory. Every path,
+ * including one with a leading `/`, is joined onto the base directory (as in
+ * earlier releases), so `/logos/a.svg` reads `<baseDir>/logos/a.svg`.
  * `../` escapes, sibling-prefix directories and symlinks that point outside the
- * base are rejected (breaking change: earlier builds accepted any
- * absolute path).
+ * base are rejected.
  * SVG dimensions extracted via regex; raster probing returns a configurable default.
  * Callers must supply pre-sized images — transcode does not resize.
  */
@@ -39,7 +39,8 @@ export class FileSystemImageIO implements ImageIO {
             return Buffer.from(url.slice(comma + 1), 'base64');
         }
         const base = path.resolve(this.baseDir);
-        const resolved = path.resolve(base, url);
+        // path.join, not path.resolve: a leading `/` stays under base, as before.
+        const resolved = path.join(base, url);
         if (!FileSystemImageIO.isInside(base, resolved)) {
             throw new Error('FileSystemImageIO: path escapes base directory');
         }
