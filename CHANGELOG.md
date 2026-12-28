@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **BREAKING for build scripts: `FileSystemImageIO` no longer reads files outside its `baseDir`.** Absolute paths are accepted only when they resolve inside `baseDir`; `../` escapes, sibling directories sharing the base name as a prefix (`/x/base` vs `/x/base-evil`) and symlinks pointing outside the base are rejected with `path escapes base directory`. Scripts that passed absolute paths elsewhere on disk must set `baseDir` to a directory that contains those images (or copy them under it). Data URIs are unaffected.
+
 ## [5.0.0] - 2026-12-17
 
 ### Changed
