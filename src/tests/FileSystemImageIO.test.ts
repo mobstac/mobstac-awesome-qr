@@ -11,6 +11,13 @@ describe('FileSystemImageIO path containment', () => {
     let outsideFile: string;
     let io: FileSystemImageIO;
 
+    const rejects = async (fn: () => Promise<unknown>) => {
+        let err: Error | undefined;
+        try { await fn(); } catch (e) { err = e as Error; }
+        expect(err).to.be.instanceOf(Error);
+        expect(err!.message).to.contain('escapes base directory');
+    };
+
     before(() => {
         root = fs.mkdtempSync(path.join(os.tmpdir(), 'fsio-'));
         baseDir = path.join(root, 'base');
@@ -31,14 +38,7 @@ describe('FileSystemImageIO path containment', () => {
     });
 
     it('rejects ../ escape', async () => {
-        let err: Error | undefined;
-        try {
-            await io.fetchImage('../outside.txt');
-        } catch (e) {
-            err = e as Error;
-        }
-        expect(err).to.be.instanceOf(Error);
-        expect(err!.message).to.contain('escapes base directory');
+        await rejects(() => io.fetchImage('../outside.txt'));
     });
 
     it('reads a leading-slash path from inside base', async () => {
@@ -68,13 +68,6 @@ describe('FileSystemImageIO path containment', () => {
         expect(buf.toString()).to.equal('hello');
     });
 
-    const rejects = async (fn: () => Promise<unknown>) => {
-        let err: Error | undefined;
-        try { await fn(); } catch (e) { err = e as Error; }
-        expect(err).to.be.instanceOf(Error);
-        expect(err!.message).to.contain('escapes base directory');
-    };
-
     it('rejects a sibling directory that shares the base name as a prefix', async () => {
         const evil = path.join(root, 'base-evil');
         fs.mkdirSync(evil);
@@ -93,6 +86,58 @@ describe('FileSystemImageIO path containment', () => {
         }
         await rejects(() => io.fetchImage('link.txt'));
         await rejects(() => io.fetchImage('dirlink/outside.txt'));
+    });
+
+    it('never reads through a dangling symlink, even once its outside target appears', async function () {
+        const missing = path.join(root, 'appears-later.txt');
+        const link = path.join(baseDir, 'dangling.txt');
+        try { fs.symlinkSync(missing, link); } catch (e) { this.skip(); }
+        // Target missing: ENOENT, never a fallback read of the link.
+        let err: NodeJS.ErrnoException | undefined;
+        try { await io.fetchImage('dangling.txt'); } catch (e) { err = e as NodeJS.ErrnoException; }
+        expect(err).to.be.instanceOf(Error);
+        expect(err!.code).to.equal('ENOENT');
+        // The outside target now appears. Reproduce the race the old existsSync check left
+        // open (target missing at the check, present at the read) by making existsSync
+        // report "missing": the read must still be refused.
+        fs.writeFileSync(missing, 'outside-later');
+        // The real module, not the read-only `import * as` namespace.
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const fsMutable: { existsSync: (p: fs.PathLike) => boolean } = require('fs');
+        const realExists = fsMutable.existsSync;
+        fsMutable.existsSync = () => false;
+        try {
+            await rejects(() => io.fetchImage('dangling.txt'));
+        } finally {
+            fsMutable.existsSync = realExists;
+        }
+    });
+
+    it('works when baseDir is itself a symlink (as /tmp is on macOS)', async function () {
+        const realBase = path.join(root, 'real-base');
+        const linkBase = path.join(root, 'link-base');
+        fs.mkdirSync(realBase);
+        fs.writeFileSync(path.join(realBase, 'in.txt'), 'via-link');
+        try {
+            fs.symlinkSync(realBase, linkBase);
+            fs.symlinkSync(outsideFile, path.join(realBase, 'out-link.txt'));
+        } catch (e) {
+            this.skip();
+        }
+        const linked = new FileSystemImageIO(linkBase);
+        expect((await linked.fetchImage('in.txt')).toString()).to.equal('via-link');
+        await rejects(() => linked.fetchImage('out-link.txt'));
+        await rejects(() => linked.fetchImage('../outside.txt'));
+    });
+
+    it("an empty baseDir means the current directory, not 'anywhere'", async () => {
+        // Before this fix path.join('', '/abs/x') read /abs/x from anywhere on disk.
+        const cwdIO = new FileSystemImageIO('');
+        let err: Error | undefined;
+        let buf: Buffer | undefined;
+        try { buf = await cwdIO.fetchImage(outsideFile); } catch (e) { err = e as Error; }
+        expect(buf).to.equal(undefined);
+        expect(err).to.be.instanceOf(Error);
     });
 
     it('allows a symlink that stays inside base', async function () {

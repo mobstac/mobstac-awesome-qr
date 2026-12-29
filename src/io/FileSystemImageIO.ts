@@ -18,6 +18,10 @@ export class FileSystemImageIO implements ImageIO {
     private baseDir: string;
     private defaultSize: { width: number; height: number };
 
+    /**
+     * @param baseDir Directory images are read from. Resolved against the current working
+     *   directory, so `''` means the current directory.
+     */
     constructor(baseDir: string, defaultSize: { width: number; height: number } = { width: 200, height: 200 }) {
         this.baseDir = baseDir;
         this.defaultSize = defaultSize;
@@ -44,15 +48,13 @@ export class FileSystemImageIO implements ImageIO {
         if (!FileSystemImageIO.isInside(base, resolved)) {
             throw new Error('FileSystemImageIO: path escapes base directory');
         }
-        // Compare real paths too, so a symlink inside base cannot point outside it.
-        // A missing file is left to readFileSync to report (ENOENT).
-        let target = resolved;
-        if (fs.existsSync(resolved)) {
-            const realBase = fs.realpathSync(base);
-            target = fs.realpathSync(resolved);
-            if (!FileSystemImageIO.isInside(realBase, target)) {
-                throw new Error('FileSystemImageIO: path escapes base directory');
-            }
+        // Compare real paths too, so a symlink inside base cannot point outside it, and
+        // read the real path that was checked. realpathSync throws ENOENT for a missing
+        // file or a dangling symlink, so there is no unchecked fallback to readFileSync.
+        const realBase = fs.realpathSync(base);
+        const target = fs.realpathSync(resolved);
+        if (!FileSystemImageIO.isInside(realBase, target)) {
+            throw new Error('FileSystemImageIO: path escapes base directory');
         }
         return fs.readFileSync(target);
     }
