@@ -398,7 +398,17 @@ export function sanitizeSvg(svg: string): string {
     let clean = svg.replace(/<\s*(script|iframe|object|embed|foreignObject)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
     // Strip self-closing dangerous elements
     clean = clean.replace(/<\s*(script|iframe|object|embed|foreignObject)\b[^>]*\/?\s*>/gi, '');
-    // Strip on* event handler attributes
-    clean = clean.replace(/\s+on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    // Strip on* event handler attributes. Parsers also accept an attribute right after a
+    // `/` or after the closing quote of the previous value, with no whitespace, so all
+    // three are matched. A quote is kept, as it closes the previous value. Repeated until
+    // nothing changes, so removing one attribute can't leave another behind.
+    let previous: string;
+    do {
+        previous = clean;
+        clean = clean.replace(
+            /([\s/"'])on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
+            (_match, before: string) => (before === '"' || before === "'" ? `${before} ` : ' '),
+        );
+    } while (clean !== previous);
     return clean;
 }

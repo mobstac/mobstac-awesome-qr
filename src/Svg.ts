@@ -3,7 +3,7 @@ import { CanvasUtil, maxLogoScale } from './Common';
 import { DEFAULT_CANVAS_SIZE, DEFAULT_TEXT_TAG_FONT_SIZE, FRAME_TEXT_TOP_OFFSET, LogoSize, maxLogoSizeConfigERH, maxLogoSizeConfigERL, maxLogoSizeConfigERM, maxLogoSizeConfigERQ} from './Constants';
 import { DataPattern, EyeBallShape, EyeFrameShape, GradientType, QRCodeFrame, QRErrorCorrectLevel, TextTagPosition } from './Enums';
 import { QRCodeConfig, QRDrawingConfig, Sticker } from './Types';
-import { bytesToText, getFrameTextSize, getLengthOfLongestText, hashString, isBrowserEnvironment } from './Util';
+import { bytesToBase64, bytesToText, getFrameTextSize, getLengthOfLongestText, hashString, isBrowserEnvironment } from './Util';
 import { SvgCanvas } from './svg/SvgCanvas';
 import { SvgElement, sanitizeSvg, stripRootSizeAttrs } from './svg/SvgElement';
 import { SvgGradient } from './svg/SvgGradient';
@@ -2734,10 +2734,16 @@ export class SVGDrawing {
 
         try {
             const imageBuffer = await this.imageIO.fetchImage(this.config.watermark.watermark);
-            // bytesToText, not Buffer: browsers have no Buffer, and this runs there too.
-            const svgContent = bytesToText(imageBuffer);
-
-            watermarkCanvas.add(sanitizeSvg(svgContent));
+            // The watermark SVG is drawn as an <image>, not copied into this document, so
+            // nothing in the file (ids, styles, scripts) can reach the rest of the page.
+            // bytesToBase64, not Buffer: browsers have no Buffer, and this runs there too.
+            watermarkCanvas.image('')
+                .size(this.config.watermark.width, this.config.watermark.height)
+                .move(0, 0)
+                .attr({
+                    'xlink:href': `data:image/svg+xml;base64,${bytesToBase64(imageBuffer)}`,
+                    'preserveAspectRatio': 'xMidYMid meet'
+                });
             watermarkCanvas.size(watermarkWidth, watermarkHeight);
             watermarkCanvas.move(imageX, imageY).attr({ opacity: this.config.watermark ? this.config.watermark.opacity : 1 });
             (context as SvgCanvas).add(watermarkCanvas.root);

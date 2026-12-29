@@ -170,7 +170,10 @@ describe('Images that cannot be read', () => {
                 { watermark: { showWatermark: true, watermark: 'https://cdn.example.com/watermark.svg', opacity: 0.5, width: 100, height: 40 } },
                 { proxyBody: WATERMARK_SVG, proxyStatus: 200, withoutBuffer: true },
             );
-            expect(svg).to.contain('fill="#ff0000"');
+            // Drawn as an <image> holding the file (5.0.3), so decode it to check its content.
+            const data = (svg.match(/href="data:image\/svg\+xml;base64,([^"]+)"/) || [])[1];
+            expect(data, 'watermark image').to.be.a('string');
+            expect(new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)))).to.equal(WATERMARK_SVG);
         });
     });
 
