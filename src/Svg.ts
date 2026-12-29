@@ -5,7 +5,7 @@ import { DataPattern, EyeBallShape, EyeFrameShape, GradientType, QRCodeFrame, QR
 import { QRCodeConfig, QRDrawingConfig, Sticker } from './Types';
 import { bytesToBase64, bytesToText, getFrameTextSize, getLengthOfLongestText, hashString, isBrowserEnvironment } from './Util';
 import { SvgCanvas } from './svg/SvgCanvas';
-import { SvgElement, sanitizeSvg, stripRootSizeAttrs } from './svg/SvgElement';
+import { SvgElement, expandDeclaredEntities, sanitizeSvg, stripRootSizeAttrs } from './svg/SvgElement';
 import { SvgGradient } from './svg/SvgGradient';
 import { SvgTextMetrics } from './svg/SvgTextMetrics';
 import { SvgNodeProxy } from './svg/SvgNodeProxy';
@@ -979,12 +979,17 @@ export class SVGDrawing {
                 const centreCoordinateX = svgCoordX - mainMargin;
                 const centreCoordinateY = svgCoordY - mainMargin;
 
+                // The DOCTYPE is cut off below, so fill in the entities it declares first: older Illustrator
+                // exports use them in the root tag (xmlns:x="&ns_extend;") and the logo wouldn't parse.
+                text = expandDeclaredEntities(text);
                 text = text.substring(text.indexOf('<svg'));
                 text = text.substring(0, text.indexOf('</svg>') + 6);
                 text = sanitizeSvg(text);
                 let extraText = '';
                 const headSvg = text.substring(0, text.indexOf('>') + 1);
-                if (headSvg.indexOf(' viewBox') === -1) {
+                // Any whitespace can come before viewBox: CorelDRAW puts it at the start of a line. Missing it
+                // here added a second viewBox, and the logo no longer parsed.
+                if (!/\sviewBox\s*=/.test(headSvg)) {
                     let width: any = 0, height: any = 0;
                     if (headSvg.indexOf(' width') !== -1) {
                         const widthIndex = headSvg.indexOf('"', headSvg.indexOf('width'));

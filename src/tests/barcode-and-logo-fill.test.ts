@@ -3,6 +3,7 @@ import 'mocha';
 import { CanvasType, QRCodeFrame } from '../Enums';
 import { QRCodeBuilder } from '../index';
 import { ImageIO, TranscodeOptions } from '../io/ImageIO';
+import { expandDeclaredEntities } from '../svg/SvgElement';
 
 /**
  * Two layout defects in 5.0.0–5.0.3 (5.0.4).
@@ -12,6 +13,9 @@ import { ImageIO, TranscodeOptions } from '../io/ImageIO';
  *    GS1-128 barcode wider than the QR ran off the right edge, so it no longer scanned.
  * 2. An SVG logo whose root tag sets fill (fill="none" in every Figma export) got a second fill
  *    attribute, which makes the document unparseable: PNG/JPEG conversion failed.
+ * 3. A logo whose viewBox starts a line (CorelDRAW) got a second viewBox, with the same result.
+ * 4. A logo using entities its DOCTYPE declares (older Illustrator exports) lost the declarations
+ *    when the DOCTYPE was cut off, so the references were undefined.
  */
 
 const TEXT = 'https://uniqode.com';
@@ -148,5 +152,77 @@ describe('SVG logo root fill (5.0.4)', () => {
         const fills = fillsOf(logoRoot(svg));
         expect(fills).to.have.length(1);
         expect(fills[0]).to.match(/#000/);
+    });
+});
+
+const COREL_LOGO = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">',
+    '<!-- Creator: CorelDRAW X7 -->',
+    '<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="30mm" height="30mm" version="1.1" style="fill-rule:evenodd"',
+    'viewBox="0 0 3000 3000"',
+    ' xmlns:xlink="http://www.w3.org/1999/xlink">',
+    ' <g id="Layer_x0020_1"><circle fill="#1D2BD8" cx="1500" cy="1500" r="1400"/></g>',
+    '</svg>',
+].join('\n');
+
+const ILLUSTRATOR_LOGO = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- Generator: Adobe Illustrator 16.0.0, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->',
+    '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [',
+    '\t<!ENTITY ns_extend "http://ns.adobe.com/Extensibility/1.0/">',
+    '\t<!ENTITY ns_ai "http://ns.adobe.com/AdobeIllustrator/10.0/">',
+    '\t<!ENTITY st0 "fill:#1D2BD8;">',
+    ']>',
+    '<svg version="1.1" id="Layer_1" xmlns:x="&ns_extend;" xmlns:i="&ns_ai;"',
+    '\t xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" width="100px"',
+    '\t height="100px" viewBox="0 0 100 100" xml:space="preserve">',
+    '<g i:extraneous="self"><circle style="&st0;" cx="50" cy="50" r="46"/></g>',
+    '</svg>',
+].join('\n');
+
+/** Entity references other than the five XML predefines and character references. */
+const undefinedEntityRefs = (svg: string) => svg.match(/&(?!(?:amp|lt|gt|quot|apos);|#)[\w.-]+;/g) || [];
+
+describe('SVG logo exports from other tools (5.0.4)', () => {
+    it('CorelDRAW: keeps a viewBox that starts a line as the only viewBox', async () => {
+        const svg = await buildWithLogo(COREL_LOGO);
+        const tag = (svg.match(/<svg\b[^>]*viewBox="0 0 3000 3000"[^>]*>/) || [])[0];
+        expect(tag, 'logo <svg>').to.be.a('string');
+        expect(tag!.match(/\sviewBox\s*=/g)).to.have.length(1);
+        expect(duplicateAttributes(svg)).to.deep.equal([]);
+    });
+
+    it('Illustrator: fills in the entities the DOCTYPE declares', async () => {
+        const svg = await buildWithLogo(ILLUSTRATOR_LOGO);
+        expect(undefinedEntityRefs(svg)).to.deep.equal([]);
+        expect(svg).to.contain('xmlns:x="http://ns.adobe.com/Extensibility/1.0/"');
+        expect(svg).to.contain('style="fill:#1D2BD8;"');
+        expect(duplicateAttributes(svg)).to.deep.equal([]);
+    });
+});
+
+describe('expandDeclaredEntities', () => {
+    it('leaves a document without declarations, and undeclared references, as they are', () => {
+        const plain = '<svg xmlns="http://www.w3.org/2000/svg"><text>a &amp; b &#38; &nbsp;</text></svg>';
+        expect(expandDeclaredEntities(plain)).to.equal(plain);
+        const declared = '<!DOCTYPE svg [<!ENTITY a "x">]><svg><text>&a; &amp; &b;</text></svg>';
+        expect(expandDeclaredEntities(declared)).to.equal('<!DOCTYPE svg [<!ENTITY a "x">]><svg><text>x &amp; &b;</text></svg>');
+    });
+
+    it('uses the first declaration of a name and puts values in as text', () => {
+        const svg = `<!DOCTYPE svg [<!ENTITY a 'say "hi" <b>'><!ENTITY a "second">]><svg><g data-x="&a;"/></svg>`;
+        expect(expandDeclaredEntities(svg)).to.contain('<g data-x="say &quot;hi&quot; &lt;b>"/>');
+    });
+
+    it('does not expand values again', () => {
+        const svg = '<!DOCTYPE svg [<!ENTITY a "&b;"><!ENTITY b "x">]><svg><text>&a;</text></svg>';
+        expect(expandDeclaredEntities(svg)).to.contain('<text>&b;</text>');
+    });
+
+    it('returns the text unchanged when filling in would add more than maxGrowth characters', () => {
+        const svg = `<!DOCTYPE svg [<!ENTITY big "${'x'.repeat(100)}">]><svg><text>${'&big;'.repeat(20)}</text></svg>`;
+        expect(expandDeclaredEntities(svg, 1000)).to.equal(svg);
+        expect(expandDeclaredEntities(svg, 5000)).to.not.contain('&big;');
     });
 });

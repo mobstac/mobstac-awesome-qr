@@ -308,6 +308,55 @@ export function stripRootSizeAttrs(svgText: string): string {
 }
 
 /**
+ * Replace references to the entities an SVG's own DOCTYPE declares with their values.
+ *
+ * Older Illustrator exports declare entities in the DOCTYPE and use them in the
+ * root tag and below (`xmlns:x="&ns_extend;"`, `style="&st0;"`). An inlined logo
+ * loses its DOCTYPE, so each reference is filled in first or the document no
+ * longer parses.
+ *
+ *  - Only internal general entities declared before the root `<svg` tag are
+ *    read; the first declaration of a name wins, as in XML.
+ *  - References to names that aren't declared (`&amp;`, `&#38;`) stay as they are.
+ *  - Values go in as text: quotes and `<` are escaped, and a value is never
+ *    expanded again.
+ *  - If filling them in would add more than `maxGrowth` characters, the text is
+ *    returned unchanged.
+ */
+export function expandDeclaredEntities(svgText: string, maxGrowth = 1024 * 1024): string {
+    const rootStart = svgText.indexOf('<svg');
+    if (rootStart <= 0) {
+        return svgText;
+    }
+    const prolog = svgText.substring(0, rootStart);
+    const entities = new Map<string, string>();
+    const declaration = /<!ENTITY\s+([\w.-]+)\s+(?:"([^"]*)"|'([^']*)')\s*>/g;
+    let match: RegExpExecArray | null;
+    while ((match = declaration.exec(prolog)) !== null) {
+        if (!entities.has(match[1])) {
+            const value = match[2] !== undefined ? match[2] : match[3];
+            entities.set(match[1], value.replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;'));
+        }
+    }
+    if (entities.size === 0) {
+        return svgText;
+    }
+    const reference = /&([\w.-]+);/g;
+    const body = svgText.substring(rootStart);
+    let growth = 0;
+    while ((match = reference.exec(body)) !== null) {
+        const value = entities.get(match[1]);
+        if (value !== undefined) {
+            growth += value.length - match[0].length;
+            if (growth > maxGrowth) {
+                return svgText;
+            }
+        }
+    }
+    return prolog + body.replace(reference, (ref, name) => (entities.has(name) ? entities.get(name) as string : ref));
+}
+
+/**
  * Compute the minimum x/y of a polygon/polyline `points` attribute. Points are
  * encoded as `x1,y1 x2,y2 …` (commas or whitespace as separators in either
  * position — SVG accepts both).
