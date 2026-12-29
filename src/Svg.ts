@@ -1007,9 +1007,14 @@ export class SVGDrawing {
                 // Root tag only, whole attribute names only - see stripRootSizeAttrs().
                 text = stripRootSizeAttrs(text);
 
+                // Black is only the default for a logo whose root sets no fill. A logo's own root fill
+                // stays: outline logos rely on fill="none", and a second fill attribute on the same
+                // tag makes the whole document unparseable, so PNG/JPEG conversion fails.
+                const defaultFill = /\sfill\s*=/i.test(headSvg) ? '' : ` fill='#000'`;
+
                 try {
                     context.add(text
-                        .replace('<svg', `<svg fill='#000'` + extraText + ` x="${svgCoordX}" y="${svgCoordY}" width="${logoWidth}" height="${logoHeight}"`));
+                        .replace('<svg', `<svg` + defaultFill + extraText + ` x="${svgCoordX}" y="${svgCoordY}" width="${logoWidth}" height="${logoHeight}"`));
                 } catch(e) {
                     // SVG inline failed, fall back to raster
                     const imageBase64 = await this.imageIO.resizeToBase64(
@@ -2651,10 +2656,15 @@ export class SVGDrawing {
                 fontSize: 50 * this.sizeRatio,
                 width: 6 * this.sizeRatio,
                 height : 180 * this.sizeRatio,
-                margin: 0,
+                margin: 10,
                 background: '#ffffff00',
             });
-            const barcodeCanvasWidth = barcodeWidth;
+            // Centre the barcode by the width JsBarcode drew it at (it sets the root's width), as 4.x
+            // did. barcodeWidth is only the starting box: a long GS1-128 value is wider than the QR,
+            // and placing it by the box put its end, stop pattern included, past the right edge.
+            // The 10px margin is 4.x's quiet zone on each side.
+            const drawnWidth = parseFloat(barcodeProxy.node.getAttribute('width') || '');
+            const barcodeCanvasWidth = drawnWidth > 0 ? drawnWidth : barcodeWidth;
             barcodeXPosition = this.config.size / 2 - barcodeCanvasWidth / 2 + this.shiftX;
             // Wrap barcode in an SVG element positioned correctly
             const barcodeSvgEl = barcodeProxy.toSvgElement();
