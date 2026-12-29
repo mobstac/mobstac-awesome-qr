@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.4] - 2026-12-29
+
+### Fixed
+
+- **A long GS1-128 barcode ran off the right edge and no longer scanned.** Since 5.0.0 a barcode was placed by the width of its starting box (the QR's width minus the margins) instead of the width it was drawn at, so every barcode started at the left margin. A barcode wider than the QR (for example 20 digits or 11 letters, or 22 digits with a bottom banner) lost its end, and EAN-13, UPC-A and ITF-14 sat off-centre. Barcodes are centred by their drawn width again, with a 10px quiet zone on each side, as in 4.x.
+- **An SVG logo whose root tag sets `fill` gave an SVG that couldn't be parsed.** The logo got a second `fill` attribute (`fill='#000'`), so PNG/JPEG conversion failed with `Attribute fill redefined`. Figma exports set `fill="none"` on the root. Black is now added only when the logo sets no root fill. Outline logos keep `fill="none"`, and a logo's own root colour is kept (4.x drew it black).
+
 ## [5.0.3] - 2026-12-29
 
 ### Changed
