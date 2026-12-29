@@ -1,6 +1,25 @@
 /** True in a browser (a `window` global exists), false in Node. */
 export const isBrowserEnvironment = (): boolean => typeof (globalThis as any).window !== 'undefined';
 
+/**
+ * Short, deterministic hash of `text` (base 36), for SVG ids built from their content:
+ * the same content always gives the same id, so output stays stable between runs.
+ */
+export const hashString = (text: string): string => {
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) {
+        hash = ((hash << 5) - hash + text.charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash).toString(36);
+};
+
+/**
+ * Decodes image bytes (an SVG file) as UTF-8 text. Uses TextDecoder, which browsers and
+ * Node both have, because `Buffer` exists only in Node.
+ */
+export const bytesToText = (bytes: Buffer | ArrayBuffer): string =>
+    new TextDecoder('utf-8').decode(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes);
+
 export const getFrameTextSize = (configSize: number, textLength: number) => {
     let factor;
 

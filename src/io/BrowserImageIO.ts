@@ -55,6 +55,8 @@ function bytesToBinary(bytes: Uint8Array): string {
  * isSvgUrl always returns false (matching current dashboard behavior).
  */
 export class BrowserImageIO implements ImageIO {
+    /** A logo or background the proxy can't return is left out; see ImageIO.skipUnreadableImages. */
+    readonly skipUnreadableImages = true;
     private imageServerURL?: string;
     private imageServerRequestHeaders?: Record<string, string>;
 

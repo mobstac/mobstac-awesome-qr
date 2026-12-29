@@ -3,7 +3,7 @@ import { CanvasUtil, maxLogoScale } from './Common';
 import { DEFAULT_CANVAS_SIZE, DEFAULT_TEXT_TAG_FONT_SIZE, FRAME_TEXT_TOP_OFFSET, LogoSize, maxLogoSizeConfigERH, maxLogoSizeConfigERL, maxLogoSizeConfigERM, maxLogoSizeConfigERQ} from './Constants';
 import { DataPattern, EyeBallShape, EyeFrameShape, GradientType, QRCodeFrame, QRErrorCorrectLevel, TextTagPosition } from './Enums';
 import { QRCodeConfig, QRDrawingConfig, Sticker } from './Types';
-import { getFrameTextSize, getLengthOfLongestText, isBrowserEnvironment } from './Util';
+import { bytesToText, getFrameTextSize, getLengthOfLongestText, hashString, isBrowserEnvironment } from './Util';
 import { SvgCanvas } from './svg/SvgCanvas';
 import { SvgElement, sanitizeSvg, stripRootSizeAttrs } from './svg/SvgElement';
 import { SvgGradient } from './svg/SvgGradient';
@@ -91,6 +91,30 @@ export class SVGDrawing {
     public isFrameCircularOrNone: boolean = false;
 
     public imageIO: ImageIO;
+
+    /**
+     * Set when the logo can't be read and imageIO allows skipping it: this build draws the
+     * QR as if it had no logo. Kept here, not by clearing config.logoImage, because the
+     * config object is the builder's own, and a later build should try the logo again.
+     */
+    private logoSkipped = false;
+
+    /** True when this build draws a logo: one is configured and it could be read. */
+    private get hasLogo(): boolean {
+        return !!this.config.logoImage && !this.logoSkipped;
+    }
+
+    /**
+     * Handles an image (logo or background) that couldn't be fetched or decoded. If imageIO
+     * allows skipping unreadable images (the browser), warns and returns, so the caller can
+     * draw the QR without it. Otherwise rethrows `error`.
+     */
+    private skipUnreadableImage(kind: string, error: unknown): void {
+        if (!this.imageIO.skipUnreadableImages) {
+            throw error;
+        }
+        console.warn(`mobstac-awesome-qr: ${kind} image can't be read, drawing the QR without it: ${(error as any)?.message || error}`);
+    }
 
     /** Create a linear gradient on a canvas and return its url() string for use in fill/stroke. */
     private makeGradient(canvas: SvgCanvas, color1: string, color2: string, rotate: number = 0): string {
@@ -267,8 +291,15 @@ export class SVGDrawing {
         }
 
         if(this.config.logoImage){
-            await this.setLogoDimensions() ;
-            this.calculateLogoDimensionsModuleApproach() ;
+            try {
+                await this.setLogoDimensions() ;
+            } catch (error) {
+                this.skipUnreadableImage('logo', error);
+                this.logoSkipped = true;
+            }
+            if (this.hasLogo) {
+                this.calculateLogoDimensionsModuleApproach() ;
+            }
         }
 
         if( this.config.dataPattern === DataPattern.SMOOTH_ROUND || this.config.dataPattern === DataPattern.SMOOTH_SHARP ) {
@@ -891,10 +922,16 @@ export class SVGDrawing {
     }
 
     private async drawLogoImage(context: SvgCanvas) {
-        if (!this.config.logoImage) {
+        if (!this.hasLogo) {
             return;
         }
-        await this.loadLogo( context)
+        try {
+            await this.loadLogo( context)
+        } catch (error) {
+            // The logo's area is already kept clear of modules, as it is under any logo, so
+            // the QR still scans with the area left empty.
+            this.skipUnreadableImage('logo', error);
+        }
 
         // ----------------------------------- Local testing ----------------------------------------
 
@@ -933,12 +970,7 @@ export class SVGDrawing {
 
             if (isSvg) {
                 const imageBuffer = await this.imageIO.fetchImage(this.config.logoImage);
-                let text: string;
-                if (Buffer.isBuffer(imageBuffer)) {
-                    text = imageBuffer.toString('utf8');
-                } else {
-                    text = String.fromCharCode(...new Uint8Array(imageBuffer as ArrayBuffer));
-                }
+                let text = bytesToText(imageBuffer);
 
                 const mainMargin = this.config.margin;
                 const logoSize = this.config.size;
@@ -1039,7 +1071,8 @@ export class SVGDrawing {
                     .move(this.shiftX, this.shiftY);
             }
         } catch (error) {
-            throw new Error(`Failed to load background image: ${(error as any)?.message || error}`);
+            // Skipped in the browser: the white square drawn above stays as the background.
+            this.skipUnreadableImage('background', new Error(`Failed to load background image: ${(error as any)?.message || error}`));
         }
     }
 
@@ -1055,12 +1088,16 @@ export class SVGDrawing {
                 await this.imageIO.fetchImage(backgroundImage), size, size
             );
 
-            // Create clip path for circular crop
-            const clipId = 'circBgClip';
+            // Create clip path for circular crop. The id is made from the circle itself, as
+            // gradient ids are: two QRs inline on one page then never share an id for
+            // different circles (an id names the first element with it in the document).
+            const cx = String(pos);
+            const r = String((size - width * 2) / 2);
+            const clipId = `circBgClip_${hashString(`${cx}:${r}`)}`;
             const clipCircle = new SvgElement('circle');
-            clipCircle.setAttr('cx', String(pos));
-            clipCircle.setAttr('cy', String(pos));
-            clipCircle.setAttr('r', String((size - width * 2) / 2));
+            clipCircle.setAttr('cx', cx);
+            clipCircle.setAttr('cy', cx);
+            clipCircle.setAttr('r', r);
             (context as SvgCanvas).clipPath(clipId, clipCircle);
 
             // Add image with clip-path
@@ -1073,7 +1110,10 @@ export class SVGDrawing {
                 })
                 .move(this.shiftX, this.shiftY);
         } catch (error) {
-            throw new Error(`Failed to load circular background image: ${(error as any)?.message || error}`);
+            this.skipUnreadableImage('circular background', new Error(`Failed to load circular background image: ${(error as any)?.message || error}`));
+            // Skipped in the browser: draw a white disc instead, as the square layout keeps
+            // a white square, so the QR still has a light background inside the ring.
+            context.circle(size).attr({ cx: pos, cy: pos }).radius(radius).fill('#ffffff');
         }
     }
 
@@ -1106,7 +1146,7 @@ export class SVGDrawing {
         const nSize = this.config.nSize;
         const dotScale = this.config.dotScale;
         const isDark = this.isDark.bind(this);
-        const hasLogoBackground = !!(this.config.logoBackground && this.config.logoImage);
+        const hasLogoBackground = !!this.config.logoBackground && this.hasLogo;
 
         for (let row = 0; row < moduleCount; row++) {
             for (let col = 0; col < moduleCount; col++) {
@@ -2504,7 +2544,7 @@ export class SVGDrawing {
                     const nTop = row * this.config.nSize + (bProtected ? 0 : xyOffset * this.config.nSize);
 
                     let _isDataDotBehindLogo = false;
-                    if( this.config.logoBackground && this.config.logoImage ){
+                    if( this.config.logoBackground && this.hasLogo ){
                         _isDataDotBehindLogo = this.isDataDotBehindLogo(nLeft , nTop );
                     }
                     bProtected = bProtected || _isDataDotBehindLogo;
@@ -2694,12 +2734,8 @@ export class SVGDrawing {
 
         try {
             const imageBuffer = await this.imageIO.fetchImage(this.config.watermark.watermark);
-            let svgContent: string;
-            if (Buffer.isBuffer(imageBuffer)) {
-                svgContent = imageBuffer.toString('utf8');
-            } else {
-                svgContent = String.fromCharCode(...new Uint8Array(imageBuffer as ArrayBuffer));
-            }
+            // bytesToText, not Buffer: browsers have no Buffer, and this runs there too.
+            const svgContent = bytesToText(imageBuffer);
 
             watermarkCanvas.add(sanitizeSvg(svgContent));
             watermarkCanvas.size(watermarkWidth, watermarkHeight);
