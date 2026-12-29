@@ -5,7 +5,7 @@ import { DataPattern, EyeBallShape, EyeFrameShape, GradientType, QRCodeFrame, QR
 import { QRCodeConfig, QRDrawingConfig, Sticker } from './Types';
 import { bytesToBase64, bytesToText, getFrameTextSize, getLengthOfLongestText, hashString, isBrowserEnvironment } from './Util';
 import { SvgCanvas } from './svg/SvgCanvas';
-import { SvgElement, sanitizeSvg, stripRootSizeAttrs } from './svg/SvgElement';
+import { SvgElement, expandDeclaredEntities, sanitizeSvg, stripRootSizeAttrs } from './svg/SvgElement';
 import { SvgGradient } from './svg/SvgGradient';
 import { SvgTextMetrics } from './svg/SvgTextMetrics';
 import { SvgNodeProxy } from './svg/SvgNodeProxy';
@@ -979,12 +979,17 @@ export class SVGDrawing {
                 const centreCoordinateX = svgCoordX - mainMargin;
                 const centreCoordinateY = svgCoordY - mainMargin;
 
+                // The DOCTYPE is cut off below, so fill in the entities it declares first: older Illustrator
+                // exports use them in the root tag (xmlns:x="&ns_extend;") and the logo wouldn't parse.
+                text = expandDeclaredEntities(text);
                 text = text.substring(text.indexOf('<svg'));
                 text = text.substring(0, text.indexOf('</svg>') + 6);
                 text = sanitizeSvg(text);
                 let extraText = '';
                 const headSvg = text.substring(0, text.indexOf('>') + 1);
-                if (headSvg.indexOf(' viewBox') === -1) {
+                // Any whitespace can come before viewBox: CorelDRAW puts it at the start of a line. Missing it
+                // here added a second viewBox, and the logo no longer parsed.
+                if (!/\sviewBox\s*=/.test(headSvg)) {
                     let width: any = 0, height: any = 0;
                     if (headSvg.indexOf(' width') !== -1) {
                         const widthIndex = headSvg.indexOf('"', headSvg.indexOf('width'));
@@ -1007,9 +1012,14 @@ export class SVGDrawing {
                 // Root tag only, whole attribute names only - see stripRootSizeAttrs().
                 text = stripRootSizeAttrs(text);
 
+                // Black is only the default for a logo whose root sets no fill. A logo's own root fill
+                // stays: outline logos rely on fill="none", and a second fill attribute on the same
+                // tag makes the whole document unparseable, so PNG/JPEG conversion fails.
+                const defaultFill = /\sfill\s*=/i.test(headSvg) ? '' : ` fill='#000'`;
+
                 try {
                     context.add(text
-                        .replace('<svg', `<svg fill='#000'` + extraText + ` x="${svgCoordX}" y="${svgCoordY}" width="${logoWidth}" height="${logoHeight}"`));
+                        .replace('<svg', `<svg` + defaultFill + extraText + ` x="${svgCoordX}" y="${svgCoordY}" width="${logoWidth}" height="${logoHeight}"`));
                 } catch(e) {
                     // SVG inline failed, fall back to raster
                     const imageBase64 = await this.imageIO.resizeToBase64(
@@ -2651,10 +2661,15 @@ export class SVGDrawing {
                 fontSize: 50 * this.sizeRatio,
                 width: 6 * this.sizeRatio,
                 height : 180 * this.sizeRatio,
-                margin: 0,
+                margin: 10,
                 background: '#ffffff00',
             });
-            const barcodeCanvasWidth = barcodeWidth;
+            // Centre the barcode by the width JsBarcode drew it at (it sets the root's width), as 4.x
+            // did. barcodeWidth is only the starting box: a long GS1-128 value is wider than the QR,
+            // and placing it by the box put its end, stop pattern included, past the right edge.
+            // The 10px margin is 4.x's quiet zone on each side.
+            const drawnWidth = parseFloat(barcodeProxy.node.getAttribute('width') || '');
+            const barcodeCanvasWidth = drawnWidth > 0 ? drawnWidth : barcodeWidth;
             barcodeXPosition = this.config.size / 2 - barcodeCanvasWidth / 2 + this.shiftX;
             // Wrap barcode in an SVG element positioned correctly
             const barcodeSvgEl = barcodeProxy.toSvgElement();
