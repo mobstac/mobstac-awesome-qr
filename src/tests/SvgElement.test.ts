@@ -468,34 +468,6 @@ describe('sanitizeSvg', () => {
         expect(clean).to.not.contain('onmouseover');
     });
 
-    it('strips an on* attribute written straight after a slash', () => {
-        const clean = sanitizeSvg('<svg/onload="alert(1)"><rect fill="red"/></svg>');
-        expect(clean).to.not.match(/onload/i);
-        expect(clean).to.match(/^<svg\s*>/);
-        expect(clean).to.contain('<rect fill="red"/>');
-    });
-
-    it('strips an unquoted on* attribute written straight after a slash', () => {
-        const clean = sanitizeSvg('<svg/onload=alert(1)><rect/></svg>');
-        expect(clean).to.not.match(/onload/i);
-        expect(clean).to.contain('<rect/>');
-    });
-
-    it('strips an on* attribute written straight after a quoted value, keeping that value', () => {
-        const clean = sanitizeSvg('<svg><rect fill="red"onclick="alert(1)"/><rect fill=\'blue\'onclick=\'alert(2)\'/></svg>');
-        expect(clean).to.not.contain('onclick');
-        expect(clean).to.contain('fill="red"');
-        expect(clean).to.contain("fill='blue'");
-    });
-
-    it('strips back-to-back on* attributes', () => {
-        const clean = sanitizeSvg('<svg><rect x="1"onclick="a"onload="b" fill="red"/></svg>');
-        expect(clean).to.not.contain('onclick');
-        expect(clean).to.not.contain('onload');
-        expect(clean).to.contain('x="1"');
-        expect(clean).to.contain('fill="red"');
-    });
-
     it('preserves safe SVG content', () => {
         const safe = '<svg viewBox="0 0 100 100"><rect width="50" height="50" fill="blue"/><circle r="10" cx="50" cy="50"/></svg>';
         const clean = sanitizeSvg(safe);

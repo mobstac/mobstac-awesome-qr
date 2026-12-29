@@ -17,10 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A barcode caption containing `&`, `<` or `>` gave an SVG that couldn't be parsed.** The caption (`barcodeText`, or the barcode value for types other than CODE128) was written into the SVG verbatim, so `Tom & Jerry` left a bare `&` and PNG/JPEG conversion failed with `xmlParseEntityRef: no name`. It is now escaped, as frame text already was.
 
-### Security
-
-- `sanitizeSvg`, which cleans inline SVG logos, removes `on*` attributes in more of the ways markup can be written.
-
 ## [5.0.2] - 2026-12-28
 
 ### Added
