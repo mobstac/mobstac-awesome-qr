@@ -9,9 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [5.0.1] - 2026-12-23
 
+### Changed
+
+- **Breaking for `new FileSystemImageIO('')` only.** An empty `baseDir` now means the current working directory. Before, `path.join('', '/abs/x')` let absolute paths read any file on disk; now they are looked up under the current directory (usually ENOENT). Pass the directory you want to read from. Callers that pass a real `baseDir` are not affected.
+
 ### Fixed
 
 - **Circular frames came out as a solid black disc in PDF/EPS made from the SVG.** The ring drawn over the QR had `fill="#ffffff00"`. SVG renderers that don't read 8-digit hex colours (Inkscape 1.2, for one) fall back to the inherited fill, black by default, and painted the whole disc black. The ring now has `fill="none"`. Browser, PNG and SVG output look the same as before.
+
+### Security
+
+- `FileSystemImageIO` no longer reads files outside its `baseDir`: `../` escapes, sibling directories sharing the base name as a prefix (`/x/base` vs `/x/base-evil`) and symlinks pointing outside the base are rejected with `path escapes base directory`. Paths are still joined onto `baseDir` as before, so leading-slash paths such as `/logos/a.svg` keep reading `<baseDir>/logos/a.svg`, and absolute paths elsewhere on disk still resolve under `baseDir` (they never read outside it). A missing file or a dangling symlink now fails with ENOENT from the real-path check, with no unchecked fallback read. Data URIs are unaffected.
 
 ## [5.0.0] - 2026-12-17
 
