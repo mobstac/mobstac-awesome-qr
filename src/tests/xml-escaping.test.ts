@@ -1,5 +1,7 @@
 import { expect } from 'chai';
 import 'mocha';
+import { CanvasType } from '../Enums';
+import { QRCodeBuilder } from '../index';
 import { SvgCanvas } from '../svg/SvgCanvas';
 import { escapeText, stripRootSizeAttrs } from '../svg/SvgElement';
 
@@ -161,5 +163,33 @@ describe('stripRootSizeAttrs() - inlining an SVG logo', () => {
     it('returns the input unchanged when there is no tag to rewrite', () => {
         expect(stripRootSizeAttrs('not markup')).to.equal('not markup');
         expect(stripRootSizeAttrs('')).to.equal('');
+    });
+});
+
+describe('barcode caption is XML-escaped', () => {
+    // The caption comes from the QR's saved data and was written into the SVG verbatim:
+    // `Tom & Jerry` gave a bare `&`, so PNG/JPEG conversion failed.
+    const build = async (barcodeText: string): Promise<string> => (await new QRCodeBuilder({
+        text: 'https://uniqode.com',
+        showBarcode: true,
+        barcodeType: 'CODE128',
+        barcodeValue: '123456789',
+        barcodeText,
+    }).build(CanvasType.SVG)).svg as string;
+
+    it('escapes & in the caption', async () => {
+        const svg = await build('Tom & Jerry');
+        expect(svg).to.contain('>Tom &amp; Jerry<');
+        expect(BARE_AMPERSAND.test(svg), 'bare & in output').to.equal(false);
+    });
+
+    it('escapes angle brackets in the caption', async () => {
+        const svg = await build('A<B>C');
+        expect(svg).to.contain('>A&lt;B&gt;C<');
+        expect(svg).to.not.contain('A<B>C');
+    });
+
+    it('leaves a plain caption as it was', async () => {
+        expect(await build('ITEM-123')).to.contain('>ITEM-123<');
     });
 });

@@ -1,4 +1,4 @@
-import { SvgElement } from './SvgElement';
+import { escapeText, SvgElement } from './SvgElement';
 
 /**
  * SvgNodeProxy — minimal DOM-like interface for JsBarcode compatibility.
@@ -64,18 +64,25 @@ class ProxyNode {
         return this.childNodes.length > 0 ? this.childNodes[0] : null;
     }
 
-    /** Convert this proxy node tree to an SvgElement tree. */
+    /**
+     * Convert this proxy node tree to an SvgElement tree.
+     *
+     * Text is escaped here because SvgElement writes string children verbatim. The
+     * text is the barcode's caption: unescaped, a caption such as `Tom & Jerry` or
+     * `A<B` made the document unparseable, and PNG/JPEG conversion failed. Attribute
+     * values are escaped by SvgElement itself.
+     */
     toSvgElement(): SvgElement | string {
         // Text nodes (#text) should be serialized as plain strings, not elements
         if (this.tagName === '#text') {
-            return this.textContent;
+            return escapeText(this.textContent);
         }
         const el = new SvgElement(this.tagName);
         this.attrs.forEach((v, k) => {
             el.setAttr(k, v);
         });
         if (this.textContent) {
-            el.add(this.textContent);
+            el.add(escapeText(this.textContent));
         }
         for (const child of this.childNodes) {
             el.add(child.toSvgElement());

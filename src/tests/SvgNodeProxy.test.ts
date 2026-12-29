@@ -76,6 +76,27 @@ describe('SvgNodeProxy', () => {
             const result = textNode.toSvgElement();
             expect(result).to.equal('Hello');
         });
+
+        it('#text node toSvgElement() escapes &, < and >', () => {
+            const proxy = new SvgNodeProxy(100, 100);
+            expect(proxy.document.createTextNode('A & <B>').toSvgElement()).to.equal('A &amp; &lt;B&gt;');
+        });
+
+        it('serialize() escapes a text node inside an element', () => {
+            const proxy = new SvgNodeProxy(100, 100);
+            const text = proxy.document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.appendChild(proxy.document.createTextNode('Tom & Jerry'));
+            proxy.node.appendChild(text);
+            expect(proxy.serialize()).to.contain('<text>Tom &amp; Jerry</text>');
+        });
+
+        it('serialize() escapes textContent set on an element', () => {
+            const proxy = new SvgNodeProxy(100, 100);
+            const text = proxy.document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.textContent = 'A<B';
+            proxy.node.appendChild(text);
+            expect(proxy.serialize()).to.contain('<text>A&lt;B</text>');
+        });
     });
 
     describe('ProxyDocument (via SvgNodeProxy.document)', () => {
