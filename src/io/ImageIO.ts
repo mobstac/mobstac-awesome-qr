@@ -5,6 +5,14 @@
  * Browser implementation uses image-server proxy + canvas/FileReader.
  */
 export interface ImageIO {
+    /**
+     * When true, a logo or background image that can't be fetched or decoded is left out
+     * and the QR is still drawn. BrowserImageIO sets it: in the dashboard the image comes
+     * through an image proxy that answers with an error body when it can't fetch the image.
+     * NodeImageIO and FileSystemImageIO leave it unset, so a server build still fails.
+     */
+    readonly skipUnreadableImages?: boolean;
+
     /** Fetch raw image bytes from a URL. */
     fetchImage(url: string): Promise<Buffer | ArrayBuffer>;
 

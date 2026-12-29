@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.2] - 2026-12-28
+
+### Added
+
+- `ImageIO.skipUnreadableImages` (optional). When true, a logo or background image that can't be fetched or decoded is left out and the QR is still drawn. `BrowserImageIO` sets it.
+
+### Fixed
+
+- **In a browser, a logo or background image the image proxy can't return no longer stops the QR from drawing.** `BrowserImageIO` fetches images through `imageServerURL`. When the proxy can't get an image it answers with an error body, which the browser can't decode, and 5.0.1 then rejected `build()`: for any logo (its size is read first), and for a background image in a circular frame. The QR is now drawn without that image, a circular frame keeps a white disc in place of the background, and a warning is logged. `NodeImageIO` and `FileSystemImageIO` don't set `skipUnreadableImages`, so a server build still rejects, as before.
+- **A QR with a watermark failed in the browser with `Buffer is not defined`.** The SVG bytes of watermarks and inline SVG logos are now decoded with `TextDecoder`, which browsers and Node both have. Node output is unchanged.
+- **Two circular QRs with background images, inline on one page, could be clipped with the wrong circle.** The clip path id was always `circBgClip`. It is now made from the circle (`circBgClip_<hash>`), as gradient ids are, so different circles get different ids and the same circle keeps the same id between runs.
+
 ## [5.0.1] - 2026-12-28
 
 ### Changed

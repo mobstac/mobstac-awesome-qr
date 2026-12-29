@@ -1,3 +1,4 @@
+import { hashString } from '../Util';
 import { SvgElement } from './SvgElement';
 
 export interface GradientStop {
@@ -66,13 +67,7 @@ export class SvgGradient {
     private generateId(type: string): string {
         // Content-addressable: hash stops to generate stable IDs
         const stopsKey = this.stops.map(s => `${s.offset}:${s.color}`).join('|');
-        // Simple hash to keep IDs short but deterministic
-        let hash = 0;
-        for (let i = 0; i < stopsKey.length; i++) {
-            hash = ((hash << 5) - hash + stopsKey.charCodeAt(i)) | 0;
-        }
-        const hashStr = Math.abs(hash).toString(36);
-        return `${type[0]}g_${hashStr}`;
+        return `${type[0]}g_${hashString(stopsKey)}`;
     }
 }
 
