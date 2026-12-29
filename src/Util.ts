@@ -20,6 +20,21 @@ export const hashString = (text: string): string => {
 export const bytesToText = (bytes: Buffer | ArrayBuffer): string =>
     new TextDecoder('utf-8').decode(bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes);
 
+/**
+ * Encodes image bytes as base64, for a data URI. Uses btoa, which browsers and Node both
+ * have, because `Buffer` exists only in Node. Works in chunks: spreading a large array
+ * into one String.fromCharCode call overflows the call stack.
+ */
+export const bytesToBase64 = (bytes: Buffer | ArrayBuffer): string => {
+    const view = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes;
+    const CHUNK = 0x8000;
+    let binary = '';
+    for (let i = 0; i < view.length; i += CHUNK) {
+        binary += String.fromCharCode(...view.subarray(i, i + CHUNK));
+    }
+    return btoa(binary);
+};
+
 export const getFrameTextSize = (configSize: number, textLength: number) => {
     let factor;
 

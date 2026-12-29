@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.3] - 2026-12-29
+
+### Changed
+
+- **A watermark is drawn as an `<image>` that holds the watermark file** (an `image/svg+xml` data URI). It used to be copied into the QR's SVG, so the file's ids, styles and other content became part of the document that showed the QR. Position, size and opacity are unchanged: checked in Chrome and in librsvg (sharp, `rsvg-convert`). A tool that converts the SVG to another format now has to draw SVG images to show the watermark.
+
+### Fixed
+
+- **A barcode caption containing `&`, `<` or `>` gave an SVG that couldn't be parsed.** The caption (`barcodeText`, or the barcode value for types other than CODE128) was written into the SVG verbatim, so `Tom & Jerry` left a bare `&` and PNG/JPEG conversion failed with `xmlParseEntityRef: no name`. It is now escaped, as frame text already was.
+
 ## [5.0.2] - 2026-12-28
 
 ### Added
