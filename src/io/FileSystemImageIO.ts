@@ -6,7 +6,11 @@ import { ImageIO, TranscodeOptions } from './ImageIO';
  * FileSystemImageIO — filesystem-based ImageIO for build-time / CLI scripts.
  *
  * No network calls, no sharp, no probe-image-size.
- * Reads images from a configurable base directory (or absolute paths).
+ * Reads images only from inside a configurable base directory. Every path,
+ * including one with a leading `/`, is joined onto the base directory (as in
+ * earlier releases), so `/logos/a.svg` reads `<baseDir>/logos/a.svg`.
+ * `../` escapes, sibling-prefix directories and symlinks that point outside the
+ * base are rejected.
  * SVG dimensions extracted via regex; raster probing returns a configurable default.
  * Callers must supply pre-sized images — transcode does not resize.
  */
@@ -14,9 +18,19 @@ export class FileSystemImageIO implements ImageIO {
     private baseDir: string;
     private defaultSize: { width: number; height: number };
 
+    /**
+     * @param baseDir Directory images are read from. Resolved against the current working
+     *   directory, so `''` means the current directory.
+     */
     constructor(baseDir: string, defaultSize: { width: number; height: number } = { width: 200, height: 200 }) {
         this.baseDir = baseDir;
         this.defaultSize = defaultSize;
+    }
+
+    /** True when `target` is `base` or lies beneath it (no `..` segment, not on another root). */
+    private static isInside(base: string, target: string): boolean {
+        const rel = path.relative(base, target);
+        return rel === '' || !(rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel));
     }
 
     private isDataUri(url: string): boolean {
@@ -28,7 +42,21 @@ export class FileSystemImageIO implements ImageIO {
             const comma = url.indexOf(',');
             return Buffer.from(url.slice(comma + 1), 'base64');
         }
-        return fs.readFileSync(path.join(this.baseDir, url));
+        const base = path.resolve(this.baseDir);
+        // path.join, not path.resolve: a leading `/` stays under base, as before.
+        const resolved = path.join(base, url);
+        if (!FileSystemImageIO.isInside(base, resolved)) {
+            throw new Error('FileSystemImageIO: path escapes base directory');
+        }
+        // Compare real paths too, so a symlink inside base cannot point outside it, and
+        // read the real path that was checked. realpathSync throws ENOENT for a missing
+        // file or a dangling symlink, so there is no unchecked fallback to readFileSync.
+        const realBase = fs.realpathSync(base);
+        const target = fs.realpathSync(resolved);
+        if (!FileSystemImageIO.isInside(realBase, target)) {
+            throw new Error('FileSystemImageIO: path escapes base directory');
+        }
+        return fs.readFileSync(target);
     }
 
     async fetchImage(url: string): Promise<Buffer> {
