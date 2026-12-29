@@ -1,5 +1,8 @@
 import { expect } from 'chai';
 import 'mocha';
+import { CanvasType } from '../Enums';
+import { QRCodeBuilder } from '../index';
+import { ImageIO, TranscodeOptions } from '../io/ImageIO';
 import { SvgElement } from '../svg/SvgElement';
 
 describe('SvgElement', () => {
@@ -471,7 +474,7 @@ describe('sanitizeSvg', () => {
     it('strips an on* attribute written straight after a slash', () => {
         const clean = sanitizeSvg('<svg/onload="alert(1)"><rect fill="red"/></svg>');
         expect(clean).to.not.match(/onload/i);
-        expect(clean).to.match(/^<svg\s*>/);
+        expect(clean).to.match(/^<svg\/?\s+>/); // a space keeps the tag from becoming self-closing
         expect(clean).to.contain('<rect fill="red"/>');
     });
 
@@ -504,7 +507,60 @@ describe('sanitizeSvg', () => {
         expect(clean).to.contain('viewBox');
     });
 
+    it('keeps a > inside a quoted value from ending the tag', () => {
+        const clean = sanitizeSvg('<svg><rect title="a>b" onclick="alert(1)" fill="red"/></svg>');
+        expect(clean).to.not.contain('onclick');
+        expect(clean).to.contain('title="a>b"');
+        expect(clean).to.contain('fill="red"/>');
+    });
+
+    // 5.0.3 as first merged matched on* text anywhere after a `/`, so an embedded image whose
+    // base64 data ended in `/onAb=` lost the rest of its tag and the SVG no longer parsed.
+    it('never changes an attribute value, such as an embedded image\'s base64 data', () => {
+        const logo = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' +
+            '<image width="10" height="10" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAB/onAb="/>' +
+            '<rect fill="red" data-note="x onclick=y"/></svg>';
+        expect(sanitizeSvg(logo)).to.equal(logo);
+    });
+
+    it('never changes text content', () => {
+        const svg = '<svg><text>say onload=hi, then /onAb=</text></svg>';
+        expect(sanitizeSvg(svg)).to.equal(svg);
+    });
+
+    it('leaves an SVG without event handlers exactly as it was', () => {
+        const svg = '<?xml version="1.0"?><!-- logo --><svg viewBox="0 0 10 10"><style>rect{fill:red}</style>' +
+            '<g transform="translate(1 1)"><rect width="5" height="5"/></g></svg>';
+        expect(sanitizeSvg(svg)).to.equal(svg);
+    });
+
     it('returns empty string for empty input', () => {
         expect(sanitizeSvg('')).to.equal('');
+    });
+});
+
+describe('inline SVG logo with an embedded image', () => {
+    const DATA = 'iVBORw0KGgoAAAANSUhEUgAB/onAb=';
+    const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">' +
+        `<image width="10" height="10" xlink:href="data:image/png;base64,${DATA}"/><rect width="2" height="2" fill="#ff0000"/></svg>`;
+
+    /** A server-style ImageIO that reads every image as LOGO_SVG. */
+    class SvgLogoImageIO implements ImageIO {
+        async isSvgUrl(): Promise<boolean> { return true; }
+        async fetchImage(): Promise<Buffer> { return Buffer.from(LOGO_SVG); }
+        async probeSize(): Promise<{ width: number; height: number }> { return { width: 10, height: 10 }; }
+        async transcode(input: Buffer | ArrayBuffer, _opts: TranscodeOptions): Promise<Buffer | ArrayBuffer> { return input; }
+        async detectFormat(): Promise<string> { return 'svg'; }
+        async toBase64DataUri(): Promise<string> { return `data:image/svg+xml;base64,${Buffer.from(LOGO_SVG).toString('base64')}`; }
+        async resizeToBase64(): Promise<string> { return `data:image/svg+xml;base64,${Buffer.from(LOGO_SVG).toString('base64')}`; }
+    }
+
+    it('keeps the image data and the rest of the logo whole', async () => {
+        const qr = await new QRCodeBuilder({
+            text: 'https://uniqode.com', logoImage: 'https://cdn.example.com/logo.svg', imageIO: new SvgLogoImageIO(),
+        }).build(CanvasType.SVG);
+        const svg = qr.svg as string;
+        expect(svg).to.contain(`base64,${DATA}"`);
+        expect(svg).to.contain('fill="#ff0000"');
     });
 });

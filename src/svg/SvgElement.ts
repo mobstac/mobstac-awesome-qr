@@ -398,17 +398,29 @@ export function sanitizeSvg(svg: string): string {
     let clean = svg.replace(/<\s*(script|iframe|object|embed|foreignObject)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
     // Strip self-closing dangerous elements
     clean = clean.replace(/<\s*(script|iframe|object|embed|foreignObject)\b[^>]*\/?\s*>/gi, '');
-    // Strip on* event handler attributes. Parsers also accept an attribute right after a
-    // `/` or after the closing quote of the previous value, with no whitespace, so all
-    // three are matched. A quote is kept, as it closes the previous value. Repeated until
-    // nothing changes, so removing one attribute can't leave another behind.
-    let previous: string;
-    do {
-        previous = clean;
-        clean = clean.replace(
-            /([\s/"'])on\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
-            (_match, before: string) => (before === '"' || before === "'" ? `${before} ` : ' '),
-        );
-    } while (clean !== previous);
-    return clean;
+    // Strip on* event handler attributes. Only attributes are read: each opening tag is
+    // walked attribute by attribute, and a quoted value is consumed whole, so text and
+    // attribute values (an embedded image's base64 data, say) are never changed.
+    return clean.replace(OPENING_TAG, (_tag, name: string, attrs: string) => `<${name}${stripEventHandlers(attrs)}>`);
+}
+
+/**
+ * An opening tag: its name, then everything up to the `>` that ends it. Quoted values are
+ * matched whole, so a `>` inside one doesn't end the tag.
+ */
+const OPENING_TAG = /<([a-zA-Z][^\s/>"'=]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/g;
+
+/**
+ * One attribute: its name, then `=` and its value if it has one. Parsers accept an attribute
+ * after whitespace, a `/` or the previous value's closing quote, so none of those is
+ * required before the name; they are left in place between matches.
+ */
+const ATTRIBUTE = /([^\s"'/=>]+)(\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]*))?/g;
+
+/**
+ * Removes on* attributes from the text between a tag's name and its `>`. A removed attribute
+ * becomes a space, so a `/` before it can't end up against the `>` and close the tag.
+ */
+function stripEventHandlers(attrs: string): string {
+    return attrs.replace(ATTRIBUTE, (attr: string, name: string) => (/^on/i.test(name) ? ' ' : attr));
 }

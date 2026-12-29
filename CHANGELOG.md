@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- `sanitizeSvg`, which cleans inline SVG logos, removes `on*` attributes in more of the ways markup can be written.
+- `sanitizeSvg`, which cleans inline SVG logos, removes `on*` attributes in more of the ways markup can be written. It reads each tag attribute by attribute and skips quoted values whole, so text and attribute values, such as an embedded image's base64 data, are never changed.
 
 ## [5.0.2] - 2026-12-28
 
